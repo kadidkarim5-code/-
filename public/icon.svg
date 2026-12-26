@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="55%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#0c4a6e"/>
+    </linearGradient>
+    <linearGradient id="lens" x1="96" y1="184" x2="416" y2="328" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="50%" stop-color="#e0f2fe"/>
+      <stop offset="100%" stop-color="#fbbf24"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <path d="M128 214c0-30 24-54 54-54h148c30 0 54 24 54 54v60c0 39-31 70-70 70h-22c-16 0-30-10-36-25-6 15-20 25-36 25h-22c-39 0-70-31-70-70v-60z" fill="url(#lens)" opacity="0.95"/>
+  <circle cx="204" cy="246" r="24" fill="#0f172a" opacity="0.72"/>
+  <circle cx="308" cy="246" r="24" fill="#0f172a" opacity="0.72"/>
+  <circle cx="204" cy="246" r="8" fill="#bae6fd"/>
+  <circle cx="308" cy="246" r="8" fill="#fde68a"/>
+</svg>

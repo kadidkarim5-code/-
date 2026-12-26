@@ -1,0 +1,6 @@
+{
+  "name": "VRPass Spatial OS",
+  "description": "مساحة حوسبة مكانية بنوافذ زجاجية شفافة مثبتة في المكان، تعمل بحركة الرأس وإيماءات اليد على الهاتف والحاسوب مع وضع النظارة ثلاثي الأبعاد.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

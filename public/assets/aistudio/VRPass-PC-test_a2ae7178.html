@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><meta charset="utf-8"><title>VRPass: اختبار على الحاسوب</title>
+<style>html,body{margin:0;height:100%;background:#111;color:#fff;font-family:sans-serif;overflow:hidden}
+canvas{width:100%;height:100%;display:block}
+#bar{position:fixed;top:8px;right:8px;left:8px;text-align:center;background:#000a;padding:8px;border-radius:8px}</style>
+<div id="bar">جارٍ التحميل…</div><canvas id="c"></canvas>
+<script type="module">
+const bar=document.getElementById('bar'), cv=document.getElementById('c'), g=cv.getContext('2d');
+const video=document.createElement('video');
+let W,H,stereo=false,launcher=false,app=null,note='',panel={x:0,y:0},gaze={x:0,y:0},moving=false,hand=null,msg='';
+const apps=['الملاحظات','المتصفح','الصور','الموسيقى','الخرائط','الإعدادات'];
+const keys=[...'ضصثقفغعهخحشسيبلاتنمكظطذدزروةجأ','مسافة','مسح'];
+const eyeW=()=>stereo?W/2:W;
+function resize(){W=cv.width=innerWidth;H=cv.height=innerHeight;gaze={x:eyeW()/2,y:H/2}}
+onresize=resize;resize();
+onmousemove=e=>{gaze={x:e.clientX%eyeW(),y:e.clientY}};
+onkeydown=e=>{if(e.code==='KeyS'){stereo=!stereo;resize()}};
+
+const appRect=i=>({x:eyeW()*.14+panel.x+(i%3)*eyeW()*.25,y:H*.15+panel.y+Math.floor(i/3)*H*.19,w:eyeW()*.22,h:H*.16});
+const keyRect=i=>({x:eyeW()*.95-(i%11+1)*eyeW()*.082,y:H*.62+Math.floor(i/11)*H*.11,w:eyeW()*.076,h:H*.095});
+const inside=(r,p)=>p.x>=r.x&&p.x<=r.x+r.w&&p.y>=r.y&&p.y<=r.y+r.h;
+
+function act(name,dx,dy){
+  if(name!=='drag') msg=name;
+  if(name==='يد مفتوحة'&&!launcher){launcher=true;panel={x:0,y:0}}
+  if(name==='نقرة'){
+    if(app==='الملاحظات'){
+      const i=keys.findIndex((k,i)=>inside(keyRect(i),gaze));
+      if(i>=0){const k=keys[i];note=k==='مسح'?note.slice(0,-1):note+(k==='مسافة'?' ':k);return}
+    }
+    if(launcher){const i=apps.findIndex((a,i)=>inside(appRect(i),gaze));if(i>=0){app=apps[i];launcher=false}}
+  }
+  if(name==='بدء السحب'){const a=appRect(0),b=appRect(5);
+    moving=launcher&&inside({x:a.x,y:a.y,w:b.x+b.w-a.x,h:b.y+b.h-a.y},gaze)}
+  if(name==='drag'&&moving){panel.x+=dx*eyeW()*1.5;panel.y+=dy*H*1.5}
+  if(name==='قرصة مزدوجة'){launcher=false}
+  if(name==='رجوع'){if(app){app=null;launcher=true}else launcher=false}
+  if(name==='الرئيسية'){app=null;launcher=false}
+}
+
+// Same logic as GestureEngine.kt
+let pinching=false,dragging=false,start=0,sx=0,sy=0,lx=0,ly=0,pending=0,second=false,pose='',count=0,fired=false,cool=0;
+function engine(r,now){
+  if(pending&&!pinching&&now-pending>400){pending=0;act('نقرة')}
+  if(!r.landmarks.length){pinching=dragging=false;pose='';count=0;hand=null;return}
+  const w=r.worldLandmarks[0], p=r.landmarks[0].map(q=>({x:1-q.x,y:q.y})); hand=p;
+  const d=(a,b)=>Math.hypot(w[a].x-w[b].x,w[a].y-w[b].y,w[a].z-w[b].z);
+  const palm=d(0,9), ext=[8,12,16,20].map(i=>d(i,0)>d(i-2,0)*1.15);
+  const thumb=d(4,5)>palm*.7, curled=!ext.some(Boolean), gap=d(4,8)/palm;
+  const pin=pinching?gap<.40:gap<.25&&d(8,0)>d(5,0)*1.15;
+  const x=(p[4].x+p[8].x)/2, y=(p[4].y+p[8].y)/2;
+  if(pin){
+    if(!pinching){pinching=true;start=now;sx=lx=x;sy=ly=y;second=!!pending;pending=0}
+    if(!dragging&&(now-start>350||Math.hypot(x-sx,y-sy)>.04)){dragging=true;act('بدء السحب')}
+    if(dragging)act('drag',x-lx,y-ly);
+    lx=x;ly=y;count=0;return;
+  }
+  if(pinching){pinching=false;cool=now+400;
+    if(!dragging){if(second)act('قرصة مزدوجة');else pending=now}
+    dragging=false}
+  if(now<cool)return;
+  const tx=p[4].x-p[2].x, ty=p[4].y-p[2].y;
+  const cur=curled&&thumb&&Math.abs(tx)>Math.abs(ty)*1.7?'رجوع':curled&&!thumb?'الرئيسية':ext.every(Boolean)&&thumb?'يد مفتوحة':'';
+  if(cur!==pose){pose=cur;count=0;fired=false}
+  if(++count>=8&&!fired){fired=true;if(cur)act(cur)}
+}
+
+function box(r,label){
+  g.fillStyle=inside(r,gaze)?'#27fc':'#222b';g.fillRect(r.x,r.y,r.w,r.h);
+  g.fillStyle='#fff';g.fillText(label,r.x+r.w/2,r.y+r.h/2);
+}
+function draw(){
+  for(let e=0;e<(stereo?2:1);e++){
+    g.save();g.translate(e*eyeW(),0);g.beginPath();g.rect(0,0,eyeW(),H);g.clip();
+    const s=Math.max(eyeW()/video.videoWidth,H/video.videoHeight), vw=video.videoWidth*s, vh=video.videoHeight*s;
+    g.save();g.translate(eyeW(),0);g.scale(-1,1);g.drawImage(video,(eyeW()-vw)/2,(H-vh)/2,vw,vh);g.restore();
+    g.font='20px sans-serif';g.textAlign='center';g.textBaseline='middle';
+    if(hand){g.fillStyle='#0f8';for(const q of hand)g.fillRect((eyeW()-vw)/2+q.x*vw-3,(H-vh)/2+q.y*vh-3,6,6)}
+    if(app){box({x:eyeW()*.15,y:H*.15,w:eyeW()*.7,h:H*.4},app==='الملاحظات'?(note||'اكتب بلوحة المفاتيح'):app+' (تطبيق تجريبي)')}
+    if(app==='الملاحظات')keys.forEach((k,i)=>box(keyRect(i),k));
+    if(launcher)apps.forEach((a,i)=>box(appRect(i),a));
+    g.fillStyle='#fff';g.fillText(msg,eyeW()/2,H*.09);
+    g.fillStyle='#0ff';g.beginPath();g.arc(gaze.x,gaze.y,7,0,7);g.fill();
+    g.restore();
+  }
+}
+try{
+  const base='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+  const {FilesetResolver,HandLandmarker}=await import(base+'/vision_bundle.mjs');
+  const lm=await HandLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(base+'/wasm'),{
+    baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'},
+    runningMode:'VIDEO',numHands:1});
+  video.srcObject=await navigator.mediaDevices.getUserMedia({video:{width:1280,height:720}});
+  video.muted=true;await video.play();
+  bar.textContent='حرّك الفأرة لمحاكاة اتجاه الرأس. اضغط S لتقسيم الشاشة. افتح يدك لإظهار التطبيقات.';
+  let last=-1;
+  (function loop(){
+    if(video.currentTime!==last){last=video.currentTime;const now=performance.now();engine(lm.detectForVideo(video,now),now)}
+    draw();requestAnimationFrame(loop);
+  })();
+}catch(err){bar.textContent='تعذّر التشغيل: '+err.message}
+</script>

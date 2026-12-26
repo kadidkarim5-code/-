@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><meta charset="utf-8"><title>VRPass: اختبار على الحاسوب</title>
+<style>html,body{margin:0;height:100%;background:#111;color:#fff;font-family:sans-serif;overflow:hidden}
+canvas{width:100%;height:100%;display:block}
+#bar{position:fixed;top:8px;right:8px;left:8px;text-align:center;background:#000a;padding:8px;border-radius:8px}</style>
+<div id="bar">جارٍ التحميل…</div><canvas id="c"></canvas>
+<script type="module">
+const bar=document.getElementById('bar'), cv=document.getElementById('c'), g=cv.getContext('2d');
+const video=document.createElement('video');
+let W,H,stereo=false,launcher=false,note='',panel={x:0,y:0},gaze={x:0,y:0},moving=false,hand=null,msg='';
+let all=[],page=0,apps=['الملاحظات','المتصفح','الصور','الموسيقى','الخرائط','الإعدادات'];
+const keys=[...'ضصثقفغعهخحشسيبلاتنمكظطذدزروةجأ','مسافة','مسح'];
+const eyeW=()=>stereo?W/2:W;
+function resize(){W=cv.width=innerWidth;H=cv.height=innerHeight;gaze={x:eyeW()/2,y:H/2}}
+onresize=resize;resize();
+onmousemove=e=>{gaze={x:e.clientX%eyeW(),y:e.clientY}};
+onkeydown=e=>{if(e.code==='KeyS'){stereo=!stereo;resize()}};
+
+const icons=['📝','🌐','🖼️','🎵','🗺️','⚙️'];
+let wins=[];
+const menuRect=()=>({x:eyeW()*.2+panel.x,y:H*.14+panel.y,w:eyeW()*.6,h:H*.52});
+const appRect=i=>{const m=menuRect(),w=m.w/3,h=m.h/2;return{x:m.x+(i%3)*w+8,y:m.y+Math.floor(i/3)*h+8,w:w-16,h:h-16}};
+const winRect=o=>({x:o.x*eyeW(),y:o.y*H,w:eyeW()*.42,h:H*.38});
+const closeRect=o=>{const r=winRect(o);return{x:r.x+6,y:r.y+6,w:30,h:30}};
+const taskRect=i=>({x:eyeW()-(i+1)*eyeW()*.16,y:H*.945,w:eyeW()*.15,h:H*.05});
+const topWin=()=>wins.filter(o=>!o.min).at(-1);
+const front=o=>{o.min=false;wins=wins.filter(q=>q!==o).concat(o)};
+let fx=null; // pinch ripple
+let tasks=[]; // stable taskbar order
+const real=location.protocol.startsWith('http'), NEXT='التالي ➡';
+const showPage=()=>{apps=all.slice(page*5,page*5+5).concat(NEXT)};
+if(real)fetch('/apps',{headers:{'X-VRPass':'1'}}).then(r=>r.json()).then(list=>{all=list;showPage()});
+function openApp(n,from){
+  if(real){fetch('/open',{method:'POST',headers:{'X-VRPass':'1'},body:n});msg='فتح '+n;return}
+  let o=wins.find(q=>q.n===n);
+  if(!o){const k=wins.length;o={n,x:.06+(k%3)*.26,y:.1+(k%2)*.2+Math.floor(k/3)*.05};wins.push(o);tasks.push(o)}
+  if(from){o.from=from;o.t=performance.now()}
+  front(o);
+}
+const keyRect=i=>({x:eyeW()*.95-(i%11+1)*eyeW()*.082,y:H*.62+Math.floor(i/11)*H*.11,w:eyeW()*.076,h:H*.095});
+const inside=(r,p)=>p.x>=r.x&&p.x<=r.x+r.w&&p.y>=r.y&&p.y<=r.y+r.h;
+
+function act(name,dx,dy){
+  if(name!=='drag') msg=name;
+  if(name==='يد مفتوحة'&&!launcher){launcher=true;panel={x:0,y:0}}
+  if(name==='نقرة')click();
+  if(name==='بدء السحب'){
+    if(launcher&&inside(menuRect(),gaze))moving=panel;
+    else{moving=wins.filter(o=>!o.min&&inside(winRect(o),gaze)).at(-1);if(moving&&moving!==panel)front(moving)}
+  }
+  if(name==='drag'&&moving){
+    const k=moving===panel?1:0;
+    moving.x+=dx*(k?eyeW():1)*1.5;moving.y+=dy*(k?H:1)*1.5;
+  }
+  if(name==='قرصة مزدوجة')launcher=false;
+  if(name==='رجوع'){if(launcher)launcher=false;else{const o=topWin();if(o)close(o)}}
+  if(name==='الرئيسية'){launcher=false;wins.forEach(o=>o.min=true)}
+}
+function close(o){wins=wins.filter(q=>q!==o);tasks=tasks.filter(q=>q!==o)}
+function click(){
+  if(!launcher&&topWin()?.n==='الملاحظات'){
+    const i=keys.findIndex((k,i)=>inside(keyRect(i),gaze));
+    if(i>=0){const k=keys[i];note=k==='مسح'?note.slice(0,-1):note+(k==='مسافة'?' ':k);return}
+  }
+  if(launcher){
+    const i=apps.findIndex((a,i)=>inside(appRect(i),gaze));
+    if(i>=0&&apps[i]===NEXT){page=(page+1)%Math.max(1,Math.ceil(all.length/5));showPage();return}
+    if(i>=0){openApp(apps[i],appRect(i));launcher=false}
+    if(inside(menuRect(),gaze))return;
+  }
+  const t=tasks.find((o,i)=>inside(taskRect(i),gaze));
+  if(t){front(t);launcher=false;return}
+  const o=wins.filter(o=>!o.min&&inside(winRect(o),gaze)).at(-1);
+  if(o){if(inside(closeRect(o),gaze))close(o);else front(o)}
+}
+
+// Same logic as GestureEngine.kt
+let pinching=false,dragging=false,start=0,sx=0,sy=0,lx=0,ly=0,pending=0,second=false,pose='',count=0,fired=false,cool=0;
+function engine(r,now){
+  if(pending&&!pinching&&now-pending>400){pending=0;act('نقرة')}
+  if(!r.landmarks.length){pinching=dragging=false;pose='';count=0;hand=null;return}
+  const w=r.worldLandmarks[0], p=r.landmarks[0].map(q=>({x:1-q.x,y:q.y})); hand=p;
+  const d=(a,b)=>Math.hypot(w[a].x-w[b].x,w[a].y-w[b].y,w[a].z-w[b].z);
+  const palm=d(0,9), ext=[8,12,16,20].map(i=>d(i,0)>d(i-2,0)*1.15);
+  const thumb=d(4,5)>palm*.7, curled=!ext.some(Boolean), gap=d(4,8)/palm;
+  const pin=pinching?gap<.40:gap<.25&&d(8,0)>d(5,0)*1.15;
+  const x=(p[4].x+p[8].x)/2, y=(p[4].y+p[8].y)/2;
+  if(pin){
+    if(!pinching){pinching=true;fx={t:now};start=now;sx=lx=x;sy=ly=y;second=!!pending;pending=0}
+    if(!dragging&&(now-start>350||Math.hypot(x-sx,y-sy)>.04)){dragging=true;act('بدء السحب')}
+    if(dragging)act('drag',x-lx,y-ly);
+    lx=x;ly=y;count=0;return;
+  }
+  if(pinching){pinching=false;cool=now+400;
+    if(!dragging){if(second)act('قرصة مزدوجة');else pending=now}
+    dragging=false}
+  if(now<cool)return;
+  const tx=p[4].x-p[2].x, ty=p[4].y-p[2].y;
+  const cur=curled&&thumb&&Math.abs(tx)>Math.abs(ty)*1.7?'رجوع':curled&&!thumb?'الرئيسية':ext.every(Boolean)&&thumb?'يد مفتوحة':'';
+  if(cur!==pose){pose=cur;count=0;fired=false}
+  if(++count>=8&&!fired){fired=true;if(cur)act(cur)}
+}
+
+const soft=document.createElement('canvas'),sc=soft.getContext('2d');
+let view={x:0,y:0,w:1,h:1};
+function glass(r,rad,hot){
+  g.save();g.beginPath();g.roundRect(r.x,r.y,r.w,r.h,rad);
+  g.shadowColor='#0008';g.shadowBlur=30;g.shadowOffsetY=10;g.fillStyle='#8886';g.fill();
+  g.shadowColor='transparent';g.clip();
+  g.save();g.translate(eyeW(),0);g.scale(-1,1);g.drawImage(soft,view.x,view.y,view.w,view.h);g.restore();
+  const l=g.createLinearGradient(r.x,r.y,r.x,r.y+r.h);
+  l.addColorStop(0,hot?'#fffb':'#fff5');l.addColorStop(1,hot?'#fff7':'#fff1');
+  g.fillStyle=l;g.fillRect(r.x,r.y,r.w,r.h);
+  g.lineWidth=2;g.strokeStyle='#fffa';g.stroke();g.restore();
+}
+function text(t,x,y,size=20,color='#fff'){g.font=size+'px sans-serif';g.fillStyle=color;g.fillText(t,x,y)}
+function box(r,label){const hot=inside(r,gaze);glass(r,16,hot);text(label,r.x+r.w/2,r.y+r.h/2,20,hot?'#000':'#fff')}
+function menu(){
+  glass(menuRect(),12,false);
+  apps.forEach((a,i)=>{const r=appRect(i),hot=inside(r,gaze);glass(r,8,hot);
+    text(real?[...a][0]:icons[i],r.x+r.w/2,r.y+r.h*.4,r.h*.4);text(a.slice(0,18),r.x+r.w/2,r.y+r.h*.8,18,hot?'#000':'#fff')});
+}
+function win(o){
+  const r=winRect(o);
+  g.save();
+  const k=o.from?Math.min(1,(performance.now()-o.t)/300):1;
+  if(k<1){ // grow from the icon to the window
+    const e=1-(1-k)**3, m=(a,b)=>a+(b-a)*e, a=o.from;
+    g.translate(m(a.x,r.x),m(a.y,r.y));g.scale(m(a.w,r.w)/r.w,m(a.h,r.h)/r.h);g.translate(-r.x,-r.y);
+    g.globalAlpha=.3+.7*e;
+  }
+  glass(r,8,false);
+  glass({x:r.x,y:r.y,w:r.w,h:42},8,o===topWin());
+  text(o.n,r.x+r.w/2,r.y+21,18,o===topWin()?'#000':'#fff');
+  box(closeRect(o),'✕');
+  text(o.n==='الملاحظات'?(note.slice(-30)||'اكتب هنا'):'تطبيق تجريبي',r.x+r.w/2,r.y+r.h/2);
+  g.restore();
+}
+function draw(){
+  for(let e=0;e<(stereo?2:1);e++){
+    g.save();g.translate(e*eyeW(),0);g.beginPath();g.rect(0,0,eyeW(),H);g.clip();
+    if(!e){soft.width=Math.ceil(video.videoWidth/24);soft.height=Math.ceil(video.videoHeight/24);sc.drawImage(video,0,0,soft.width,soft.height)}
+    const s=Math.max(eyeW()/video.videoWidth,H/video.videoHeight), vw=video.videoWidth*s, vh=video.videoHeight*s;
+    g.save();g.translate(eyeW(),0);g.scale(-1,1);g.drawImage(video,(eyeW()-vw)/2,(H-vh)/2,vw,vh);g.restore();
+    view={x:(eyeW()-vw)/2,y:(H-vh)/2,w:vw,h:vh};
+    g.textAlign='center';g.textBaseline='middle';
+    if(hand){g.fillStyle='#0f8';for(const q of hand)g.fillRect((eyeW()-vw)/2+q.x*vw-3,(H-vh)/2+q.y*vh-3,6,6)}
+    wins.filter(o=>!o.min).forEach(win);
+    tasks.forEach((o,i)=>box(taskRect(i),o.n));
+    if(!launcher&&topWin()?.n==='الملاحظات')keys.forEach((k,i)=>box(keyRect(i),k));
+    if(launcher)menu();
+    if(msg)text(msg,eyeW()/2,H*.04);
+    const q=fx?(performance.now()-fx.t)/350:1;
+    if(q<1){g.strokeStyle=`rgba(0,255,255,${1-q})`;g.lineWidth=4;g.beginPath();g.arc(gaze.x,gaze.y,8+q*40,0,7);g.stroke()}
+    g.fillStyle='#0ff';g.beginPath();g.arc(gaze.x,gaze.y,7,0,7);g.fill();
+    g.restore();
+  }
+}
+try{
+  const base='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+  const {FilesetResolver,HandLandmarker}=await import(base+'/vision_bundle.mjs');
+  const lm=await HandLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(base+'/wasm'),{
+    baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'},
+    runningMode:'VIDEO',numHands:1});
+  video.srcObject=await navigator.mediaDevices.getUserMedia({video:{width:1280,height:720}});
+  video.muted=true;await video.play();
+  bar.textContent='حرّك الفأرة لمحاكاة اتجاه الرأس. اضغط S لتقسيم الشاشة. افتح يدك لإظهار التطبيقات. قبضة: تصغير الكل.';
+  let last=-1;
+  (function loop(){
+    if(video.currentTime!==last){last=video.currentTime;const now=performance.now();engine(lm.detectForVideo(video,now),now)}
+    draw();requestAnimationFrame(loop);
+  })();
+}catch(err){bar.textContent='تعذّر التشغيل: '+err.message}
+</script>
